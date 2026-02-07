@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Members - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="search-box">
+                        <span class="search-icon">🔍</span>
+                        <input type="text" id="search-input" placeholder="Search members..." 
+                               oninput="debounceSearch()">
+                    </div>
+                    <div class="filter-group">
+                        <select id="status-filter" onchange="loadMembers(1)">
+                            <option value="">All Status</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="openAddModal()">+ Add Member</button>
+                    </div>
+                </div>
+
+                <!-- Members Table -->
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-container" id="members-table">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="members-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add/Edit Member Modal -->
+    <div class="modal-overlay" id="member-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modal-title">Add New Member</h3>
+                <button class="modal-close" onclick="App.closeModal('member-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="member-form" onsubmit="saveMember(event)">
+                    <input type="hidden" id="member-id">
+                    
+                    <h4 class="mb-2">Account Information</h4>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="m-name">Full Name *</label>
+                            <input type="text" id="m-name" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="m-email">Email *</label>
+                            <input type="email" id="m-email" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="m-password">Password <span id="pwd-hint">*</span></label>
+                            <input type="password" id="m-password" class="form-control" minlength="6">
+                        </div>
+                        <div class="form-group">
+                            <label for="m-phone">Phone</label>
+                            <input type="text" id="m-phone" class="form-control">
+                        </div>
+                    </div>
+
+                    <h4 class="mb-2 mt-2">Unit Information</h4>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="m-unit">Unit Number *</label>
+                            <input type="text" id="m-unit" class="form-control" required placeholder="e.g., A-101">
+                        </div>
+                        <div class="form-group">
+                            <label for="m-building">Building</label>
+                            <input type="text" id="m-building" class="form-control" placeholder="e.g., Building A">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="m-floor">Floor</label>
+                            <input type="number" id="m-floor" class="form-control" min="0">
+                        </div>
+                        <div class="form-group">
+                            <label for="m-family">Family Members</label>
+                            <input type="number" id="m-family" class="form-control" min="1" value="1">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="m-national-id">National ID</label>
+                            <input type="text" id="m-national-id" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label for="m-move-in">Move-in Date</label>
+                            <input type="date" id="m-move-in" class="form-control">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="m-address">Address</label>
+                        <textarea id="m-address" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="m-status">Membership Status</label>
+                        <select id="m-status" class="form-control">
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
+                        </select>
+                    </div>
+
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('member-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="save-btn">Save Member</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Member Modal -->
+    <div class="modal-overlay" id="view-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Member Details</h3>
+                <button class="modal-close" onclick="App.closeModal('view-modal')">✕</button>
+            </div>
+            <div class="modal-body" id="view-content">
+                <div class="loading-overlay"><div class="spinner"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        // Initialize - Admin only page
+        if (!Auth.requireAdmin()) { /* redirected */ }
+        App.init('Members Management', 'members');
+
+        let searchTimeout;
+
+        // Load members on page load
+        loadMembers(1);
+
+        /**
+         * Load members from API
+         */
+        async function loadMembers(page = 1) {
+            const container = document.getElementById('members-table');
+            const paginationDiv = document.getElementById('members-pagination');
+
+            const params = { page, per_page: 10 };
+            const search = document.getElementById('search-input').value.trim();
+            const status = document.getElementById('status-filter').value;
+
+            if (search) params.search = search;
+            if (status) params.status = status;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/members', params);
+                if (response && response.success) {
+                    const members = response.data.data || [];
+
+                    if (members.length === 0) {
+                        container.innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-icon">👥</div>
+                                <h4>No Members Found</h4>
+                                <p>Try adjusting your search or filters.</p>
+                            </div>`;
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    container.innerHTML = `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Unit</th>
+                                    <th>Phone</th>
+                                    <th>Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${members.map(m => `
+                                    <tr>
+                                        <td><strong>${App.escapeHtml(m.name)}</strong></td>
+                                        <td>${App.escapeHtml(m.email)}</td>
+                                        <td>${App.escapeHtml(m.profile?.unit_number || '—')}</td>
+                                        <td>${App.escapeHtml(m.phone || '—')}</td>
+                                        <td>${App.statusBadge(m.profile?.membership_status || 'unknown')}</td>
+                                        <td>
+                                            <div class="d-flex gap-1">
+                                                <button class="btn btn-sm btn-outline" onclick="viewMember(${m.id})">View</button>
+                                                <button class="btn btn-sm btn-primary" onclick="editMember(${m.id})">Edit</button>
+                                                <button class="btn-delete-icon" onclick="deleteMember(${m.id}, '${App.escapeHtml(m.name)}')" title="Delete member">🗑️</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    `;
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadMembers');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading members</div>';
+            }
+        }
+
+        /**
+         * Debounce search input
+         */
+        function debounceSearch() {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => loadMembers(1), 400);
+        }
+
+        /**
+         * Open add member modal
+         */
+        function openAddModal() {
+            document.getElementById('modal-title').textContent = 'Add New Member';
+            document.getElementById('member-form').reset();
+            document.getElementById('member-id').value = '';
+            document.getElementById('m-password').required = true;
+            document.getElementById('pwd-hint').textContent = '*';
+            App.openModal('member-modal');
+        }
+
+        /**
+         * Open edit member modal
+         */
+        async function editMember(id) {
+            try {
+                const response = await API.get(`/members/${id}`);
+                if (response && response.success) {
+                    const m = response.data;
+                    document.getElementById('modal-title').textContent = 'Edit Member';
+                    document.getElementById('member-id').value = m.id;
+                    document.getElementById('m-name').value = m.name;
+                    document.getElementById('m-email').value = m.email;
+                    document.getElementById('m-password').value = '';
+                    document.getElementById('m-password').required = false;
+                    document.getElementById('pwd-hint').textContent = '(leave blank to keep)';
+                    document.getElementById('m-phone').value = m.phone || '';
+                    document.getElementById('m-unit').value = m.profile?.unit_number || '';
+                    document.getElementById('m-building').value = m.profile?.building || '';
+                    document.getElementById('m-floor').value = m.profile?.floor || '';
+                    document.getElementById('m-family').value = m.profile?.family_members || 1;
+                    document.getElementById('m-national-id').value = m.profile?.national_id || '';
+                    document.getElementById('m-move-in').value = m.profile?.move_in_date?.split('T')[0] || '';
+                    document.getElementById('m-address').value = m.profile?.address || '';
+                    document.getElementById('m-status').value = m.profile?.membership_status || 'active';
+                    App.openModal('member-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error loading member data', 'danger');
+            }
+        }
+
+        /**
+         * Save member (create or update)
+         */
+        async function saveMember(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-btn');
+            btn.disabled = true;
+            btn.textContent = 'Saving...';
+
+            const memberId = document.getElementById('member-id').value;
+            const data = {
+                name: document.getElementById('m-name').value,
+                email: document.getElementById('m-email').value,
+                phone: document.getElementById('m-phone').value || null,
+                unit_number: document.getElementById('m-unit').value,
+                building: document.getElementById('m-building').value || null,
+                floor: document.getElementById('m-floor').value ? parseInt(document.getElementById('m-floor').value) : null,
+                family_members: parseInt(document.getElementById('m-family').value) || 1,
+                national_id: document.getElementById('m-national-id').value || null,
+                move_in_date: document.getElementById('m-move-in').value || null,
+                address: document.getElementById('m-address').value || null,
+                membership_status: document.getElementById('m-status').value,
+            };
+
+            const password = document.getElementById('m-password').value;
+            if (password) data.password = password;
+
+            try {
+                if (memberId) {
+                    await API.put(`/members/${memberId}`, data);
+                    App.showAlert('Member updated successfully!', 'success');
+                } else {
+                    if (!password) {
+                        App.showAlert('Password is required for new members', 'danger');
+                        btn.disabled = false;
+                        btn.textContent = 'Save Member';
+                        return;
+                    }
+                    await API.post('/members', data);
+                    App.showAlert('Member created successfully!', 'success');
+                }
+                App.closeModal('member-modal');
+                loadMembers(1);
+            } catch (e) {
+                App.showAlert(e.message || 'Error saving member', 'danger');
+            }
+
+            btn.disabled = false;
+            btn.textContent = 'Save Member';
+        }
+
+        /**
+         * View member details
+         */
+        async function viewMember(id) {
+            const content = document.getElementById('view-content');
+            content.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+            App.openModal('view-modal');
+
+            try {
+                const response = await API.get(`/members/${id}`);
+                if (response && response.success) {
+                    const m = response.data;
+                    content.innerHTML = `
+                        <div class="detail-grid">
+                            <div class="detail-item">
+                                <label>Full Name</label>
+                                <div class="value">${App.escapeHtml(m.name)}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Email</label>
+                                <div class="value">${App.escapeHtml(m.email)}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Phone</label>
+                                <div class="value">${App.escapeHtml(m.phone || '—')}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Unit Number</label>
+                                <div class="value">${App.escapeHtml(m.profile?.unit_number || '—')}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Building</label>
+                                <div class="value">${App.escapeHtml(m.profile?.building || '—')}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Floor</label>
+                                <div class="value">${m.profile?.floor ?? '—'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Family Members</label>
+                                <div class="value">${m.profile?.family_members || '—'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>National ID</label>
+                                <div class="value">${App.escapeHtml(m.profile?.national_id || '—')}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Membership Status</label>
+                                <div class="value">${App.statusBadge(m.profile?.membership_status || 'unknown')}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Move-in Date</label>
+                                <div class="value">${App.formatDate(m.profile?.move_in_date)}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Account Status</label>
+                                <div class="value">${m.is_active ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-danger">Inactive</span>'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <label>Registered</label>
+                                <div class="value">${App.formatDate(m.created_at)}</div>
+                            </div>
+                        </div>
+                    `;
+                }
+            } catch (e) {
+                content.innerHTML = '<div class="alert alert-danger">Error loading member details</div>';
+            }
+        }
+
+        /**
+         * Delete member with confirmation
+         */
+        function deleteMember(id, name) {
+            App.confirmDelete({
+                title: 'Delete Member',
+                message: 'This will permanently remove this member, their profile, and all associated records.',
+                itemName: name,
+                confirmText: 'Delete Member',
+                onConfirm: () => API.del(`/members/${id}`),
+                onSuccess: () => loadMembers(1),
+                successMessage: 'Member deleted successfully!',
+                errorMessage: 'Could not delete member. They may have active subscriptions.',
+            });
+        }
+    </script>
+</body>
+</html>

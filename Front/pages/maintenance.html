@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Maintenance Requests - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="filter-group">
+                        <select id="status-filter" onchange="loadRequests(1)">
+                            <option value="">All Status</option>
+                            <option value="pending">Pending</option>
+                            <option value="in_progress">In Progress</option>
+                            <option value="completed">Completed</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        <select id="priority-filter" onchange="loadRequests(1)">
+                            <option value="">All Priorities</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                            <option value="urgent">Urgent</option>
+                        </select>
+                        <select id="category-filter" onchange="loadRequests(1)">
+                            <option value="">All Categories</option>
+                            <option value="plumbing">Plumbing</option>
+                            <option value="electrical">Electrical</option>
+                            <option value="painting">Painting</option>
+                            <option value="carpentry">Carpentry</option>
+                            <option value="cleaning">Cleaning</option>
+                            <option value="elevator">Elevator</option>
+                            <option value="other">Other</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="openAddModal()">+ New Request</button>
+                    </div>
+                </div>
+
+                <!-- Stats Cards (admin only) -->
+                <div class="stats-grid" id="stats-row" style="display:none;">
+                    <div class="stat-card"><div class="stat-number" id="stat-total">0</div><div class="stat-label">Total</div></div>
+                    <div class="stat-card"><div class="stat-number" id="stat-pending" style="color:#e67e22">0</div><div class="stat-label">Pending</div></div>
+                    <div class="stat-card"><div class="stat-number" id="stat-progress" style="color:#3498db">0</div><div class="stat-label">In Progress</div></div>
+                    <div class="stat-card"><div class="stat-number" id="stat-done" style="color:#27ae60">0</div><div class="stat-label">Completed</div></div>
+                </div>
+
+                <!-- Requests Table -->
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-container" id="requests-table">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="requests-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add/Edit Request Modal -->
+    <div class="modal-overlay" id="request-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="req-modal-title">New Maintenance Request</h3>
+                <button class="modal-close" onclick="App.closeModal('request-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="request-form" onsubmit="saveRequest(event)">
+                    <input type="hidden" id="req-id">
+                    <div class="form-group">
+                        <label for="r-title">Title *</label>
+                        <input type="text" id="r-title" class="form-control" required placeholder="Brief description of the issue">
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="r-category">Category *</label>
+                            <select id="r-category" class="form-control" required>
+                                <option value="plumbing">Plumbing</option>
+                                <option value="electrical">Electrical</option>
+                                <option value="painting">Painting</option>
+                                <option value="carpentry">Carpentry</option>
+                                <option value="cleaning">Cleaning</option>
+                                <option value="elevator">Elevator</option>
+                                <option value="other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="r-priority">Priority *</label>
+                            <select id="r-priority" class="form-control" required>
+                                <option value="low">Low</option>
+                                <option value="medium" selected>Medium</option>
+                                <option value="high">High</option>
+                                <option value="urgent">Urgent</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="r-description">Description *</label>
+                        <textarea id="r-description" class="form-control" rows="4" required placeholder="Provide detailed description of the issue..."></textarea>
+                    </div>
+                    <!-- Admin-only status/notes fields -->
+                    <div id="admin-fields" style="display:none;">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="r-status">Status</label>
+                                <select id="r-status" class="form-control">
+                                    <option value="pending">Pending</option>
+                                    <option value="in_progress">In Progress</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="rejected">Rejected</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="r-cost">Estimated Cost</label>
+                                <input type="number" id="r-cost" class="form-control" step="0.01" min="0">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="r-admin-notes">Admin Notes</label>
+                            <textarea id="r-admin-notes" class="form-control" rows="2" placeholder="Internal notes..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('request-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="save-req-btn">Submit Request</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Request Detail Modal -->
+    <div class="modal-overlay" id="detail-modal">
+        <div class="modal" style="max-width:600px;">
+            <div class="modal-header">
+                <h3>Request Details</h3>
+                <button class="modal-close" onclick="App.closeModal('detail-modal')">✕</button>
+            </div>
+            <div class="modal-body" id="detail-body"></div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAuth()) { /* redirected */ }
+
+        const isAdmin = Auth.hasRole('admin');
+        App.init('Maintenance', 'maintenance');
+
+        // Show admin-only fields & stats
+        if (isAdmin) {
+            document.getElementById('admin-fields').style.display = 'block';
+            document.getElementById('stats-row').style.display = '';
+            loadStats();
+        }
+
+        loadRequests(1);
+
+        /* ── Load Stats (admin) ── */
+        async function loadStats() {
+            try {
+                const res = await API.get('/dashboard/stats');
+                if (res && res.success) {
+                    const m = res.data.maintenance || {};
+                    document.getElementById('stat-total').textContent = m.total || 0;
+                    document.getElementById('stat-pending').textContent = m.pending || 0;
+                    document.getElementById('stat-progress').textContent = m.in_progress || 0;
+                    document.getElementById('stat-done').textContent = m.completed || 0;
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        /* ── Load Requests Table ── */
+        async function loadRequests(page = 1) {
+            const container = document.getElementById('requests-table');
+            const paginationDiv = document.getElementById('requests-pagination');
+            const params = { page, per_page: 10 };
+
+            const status = document.getElementById('status-filter').value;
+            const priority = document.getElementById('priority-filter').value;
+            const category = document.getElementById('category-filter').value;
+            if (status) params.status = status;
+            if (priority) params.priority = priority;
+            if (category) params.category = category;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/maintenance', params);
+                if (response && response.success) {
+                    const items = response.data.data || [];
+                    if (items.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><div class="empty-icon">🔧</div><h4>No Requests</h4></div>';
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    const priorityColors = { low: 'badge-success', medium: 'badge-primary', high: 'badge-warning', urgent: 'badge-danger' };
+
+                    container.innerHTML = `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Title</th>
+                                    ${isAdmin ? '<th>Member</th>' : ''}
+                                    <th>Category</th>
+                                    <th>Priority</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${items.map(r => `
+                                    <tr>
+                                        <td>${r.id}</td>
+                                        <td>${App.escapeHtml(r.title)}</td>
+                                        ${isAdmin ? `<td>${App.escapeHtml(r.user?.name || '—')}</td>` : ''}
+                                        <td>${r.category}</td>
+                                        <td><span class="badge ${priorityColors[r.priority] || ''}">${r.priority}</span></td>
+                                        <td>${App.statusBadge(r.status)}</td>
+                                        <td>${App.formatDate(r.created_at)}</td>
+                                        <td>
+                                            <div class="d-flex gap-1">
+                                                <button class="btn btn-sm btn-secondary" onclick="viewRequest(${r.id})">View</button>
+                                                ${isAdmin ? `<button class="btn btn-sm btn-primary" onclick="editRequest(${r.id})">Update</button>` : ''}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>`;
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadRequests');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading requests</div>';
+            }
+        }
+
+        /* ── View Detail ── */
+        async function viewRequest(id) {
+            try {
+                const res = await API.get(`/maintenance/${id}`);
+                if (res && res.success) {
+                    const r = res.data;
+                    document.getElementById('detail-body').innerHTML = `
+                        <div class="detail-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                            <div><strong>Title</strong><p>${App.escapeHtml(r.title)}</p></div>
+                            <div><strong>Member</strong><p>${App.escapeHtml(r.user?.name || '—')}</p></div>
+                            <div><strong>Category</strong><p>${r.category}</p></div>
+                            <div><strong>Priority</strong><p>${r.priority}</p></div>
+                            <div><strong>Status</strong><p>${App.statusBadge(r.status)}</p></div>
+                            <div><strong>Date</strong><p>${App.formatDate(r.created_at)}</p></div>
+                        </div>
+                        <div style="margin-top:12px;"><strong>Description</strong><p style="white-space:pre-wrap;">${App.escapeHtml(r.description)}</p></div>
+                        ${r.estimated_cost ? `<div style="margin-top:8px;"><strong>Est. Cost</strong><p>${App.formatCurrency(r.estimated_cost)}</p></div>` : ''}
+                        ${r.admin_notes ? `<div style="margin-top:8px;"><strong>Admin Notes</strong><p>${App.escapeHtml(r.admin_notes)}</p></div>` : ''}
+                        ${r.resolved_at ? `<div style="margin-top:8px;"><strong>Resolved</strong><p>${App.formatDate(r.resolved_at)}</p></div>` : ''}
+                    `;
+                    App.openModal('detail-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error loading details', 'danger');
+            }
+        }
+
+        /* ── Open Add Modal (member or admin) ── */
+        function openAddModal() {
+            document.getElementById('req-modal-title').textContent = 'New Maintenance Request';
+            document.getElementById('request-form').reset();
+            document.getElementById('req-id').value = '';
+            document.getElementById('save-req-btn').textContent = 'Submit Request';
+            App.openModal('request-modal');
+        }
+
+        /* ── Edit (admin only) ── */
+        async function editRequest(id) {
+            try {
+                const res = await API.get(`/maintenance/${id}`);
+                if (res && res.success) {
+                    const r = res.data;
+                    document.getElementById('req-modal-title').textContent = 'Update Request';
+                    document.getElementById('req-id').value = r.id;
+                    document.getElementById('r-title').value = r.title;
+                    document.getElementById('r-category').value = r.category;
+                    document.getElementById('r-priority').value = r.priority;
+                    document.getElementById('r-description').value = r.description;
+                    document.getElementById('r-status').value = r.status;
+                    document.getElementById('r-cost').value = r.estimated_cost || '';
+                    document.getElementById('r-admin-notes').value = r.admin_notes || '';
+                    document.getElementById('save-req-btn').textContent = 'Update';
+                    App.openModal('request-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error', 'danger');
+            }
+        }
+
+        /* ── Save ── */
+        async function saveRequest(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-req-btn');
+            btn.disabled = true;
+
+            const reqId = document.getElementById('req-id').value;
+            const data = {
+                title: document.getElementById('r-title').value,
+                category: document.getElementById('r-category').value,
+                priority: document.getElementById('r-priority').value,
+                description: document.getElementById('r-description').value,
+            };
+
+            if (isAdmin) {
+                data.status = document.getElementById('r-status').value;
+                data.estimated_cost = document.getElementById('r-cost').value || null;
+                data.admin_notes = document.getElementById('r-admin-notes').value || null;
+            }
+
+            try {
+                if (reqId) {
+                    await API.put(`/maintenance/${reqId}`, data);
+                    App.showAlert('Request updated!', 'success');
+                } else {
+                    await API.post('/maintenance', data);
+                    App.showAlert('Request submitted!', 'success');
+                }
+                App.closeModal('request-modal');
+                loadRequests(1);
+                if (isAdmin) loadStats();
+            } catch (e) {
+                App.showAlert(e.message || 'Error', 'danger');
+            }
+            btn.disabled = false;
+        }
+    </script>
+</body>
+</html>

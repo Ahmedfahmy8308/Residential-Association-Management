@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar"></aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Top Header -->
+            <header class="top-header" id="top-header"></header>
+
+            <!-- Page Content -->
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Stats Grid -->
+                <div class="stats-grid" id="stats-grid">
+                    <div class="loading-overlay"><div class="spinner"></div></div>
+                </div>
+
+                <!-- Recent Activity -->
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;" id="activity-grid">
+                    <!-- Recent Payments -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>💰 Recent Payments</h3>
+                        </div>
+                        <div class="card-body" id="recent-payments">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Maintenance -->
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>🔧 Recent Maintenance</h3>
+                        </div>
+                        <div class="card-body" id="recent-maintenance">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Scripts -->
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        // ── Initialize Page ──────────────────────────
+        App.init('Dashboard', 'dashboard');
+        loadDashboard();
+
+        /**
+         * Load all dashboard data
+         */
+        async function loadDashboard() {
+            await Promise.all([
+                loadStats(),
+                loadRecentActivity(),
+            ]);
+        }
+
+        /**
+         * Load and render dashboard statistics
+         */
+        async function loadStats() {
+            const grid = document.getElementById('stats-grid');
+            const user = Auth.getUser();
+
+            try {
+                if (user.role === 'admin') {
+                    const response = await API.get('/dashboard/stats');
+                    if (response && response.success) {
+                        const s = response.data;
+                        grid.innerHTML = `
+                            <div class="stat-card">
+                                <div class="stat-icon blue">👥</div>
+                                <div class="stat-info">
+                                    <h4>Total Members</h4>
+                                    <div class="stat-number">${s.total_members}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon green">✅</div>
+                                <div class="stat-info">
+                                    <h4>Active Members</h4>
+                                    <div class="stat-number">${s.active_members}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon green">💰</div>
+                                <div class="stat-info">
+                                    <h4>Total Collected</h4>
+                                    <div class="stat-number">${App.formatCurrency(s.total_payments)}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon orange">⏳</div>
+                                <div class="stat-info">
+                                    <h4>Pending Payments</h4>
+                                    <div class="stat-number">${App.formatCurrency(s.pending_payments)}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon cyan">📋</div>
+                                <div class="stat-info">
+                                    <h4>Active Subscriptions</h4>
+                                    <div class="stat-number">${s.active_subscriptions}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon orange">🔧</div>
+                                <div class="stat-info">
+                                    <h4>Open Maintenance</h4>
+                                    <div class="stat-number">${s.open_maintenance}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon red">📢</div>
+                                <div class="stat-info">
+                                    <h4>Open Complaints</h4>
+                                    <div class="stat-number">${s.open_complaints}</div>
+                                </div>
+                            </div>
+                        `;
+                    }
+                } else {
+                    // Member dashboard - show their own info
+                    const me = await API.get('/me');
+                    if (me && me.success) {
+                        const u = me.data;
+                        grid.innerHTML = `
+                            <div class="stat-card">
+                                <div class="stat-icon blue">🏠</div>
+                                <div class="stat-info">
+                                    <h4>Your Unit</h4>
+                                    <div class="stat-number">${u.profile?.unit_number || '—'}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon green">📋</div>
+                                <div class="stat-info">
+                                    <h4>Membership</h4>
+                                    <div class="stat-number" style="font-size:1rem">${u.profile?.membership_status || '—'}</div>
+                                </div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-icon cyan">👨‍👩‍👧‍👦</div>
+                                <div class="stat-info">
+                                    <h4>Family Members</h4>
+                                    <div class="stat-number">${u.profile?.family_members || '—'}</div>
+                                </div>
+                            </div>
+                        `;
+                    }
+                }
+            } catch (e) {
+                grid.innerHTML = '<div class="alert alert-danger">Error loading statistics</div>';
+            }
+        }
+
+        /**
+         * Load and render recent activity
+         */
+        async function loadRecentActivity() {
+            const user = Auth.getUser();
+
+            if (user.role === 'admin') {
+                try {
+                    const response = await API.get('/dashboard/activity', { limit: 5 });
+                    if (response && response.success) {
+                        renderRecentPayments(response.data.recent_payments || []);
+                        renderRecentMaintenance(response.data.recent_maintenance || []);
+                    }
+                } catch (e) {
+                    document.getElementById('recent-payments').innerHTML = '<p class="text-muted">Error loading</p>';
+                    document.getElementById('recent-maintenance').innerHTML = '<p class="text-muted">Error loading</p>';
+                }
+            } else {
+                // Member: hide activity grid or show own data
+                const activityGrid = document.getElementById('activity-grid');
+                activityGrid.style.gridTemplateColumns = '1fr';
+                
+                try {
+                    const maintenanceRes = await API.get('/maintenance', { per_page: 5 });
+                    renderRecentMaintenance(maintenanceRes?.data?.data || []);
+
+                    // Hide payments card for members
+                    document.getElementById('recent-payments')?.closest('.card')?.remove();
+                } catch(e) {
+                    document.getElementById('recent-maintenance').innerHTML = '<p class="text-muted">Error loading</p>';
+                }
+            }
+        }
+
+        function renderRecentPayments(payments) {
+            const container = document.getElementById('recent-payments');
+            if (!container) return;
+
+            if (payments.length === 0) {
+                container.innerHTML = '<div class="empty-state"><p>No recent payments</p></div>';
+                return;
+            }
+
+            container.innerHTML = `
+                <table>
+                    <thead><tr><th>Member</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead>
+                    <tbody>
+                        ${payments.map(p => `
+                            <tr>
+                                <td>${App.escapeHtml(p.user?.name || '—')}</td>
+                                <td>${App.formatCurrency(p.amount)}</td>
+                                <td>${App.statusBadge(p.status)}</td>
+                                <td>${App.formatDate(p.payment_date)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+
+        function renderRecentMaintenance(requests) {
+            const container = document.getElementById('recent-maintenance');
+            if (!container) return;
+
+            if (requests.length === 0) {
+                container.innerHTML = '<div class="empty-state"><p>No recent requests</p></div>';
+                return;
+            }
+
+            container.innerHTML = `
+                <table>
+                    <thead><tr><th>Title</th><th>Priority</th><th>Status</th></tr></thead>
+                    <tbody>
+                        ${requests.map(r => `
+                            <tr>
+                                <td>${App.escapeHtml(r.title)}</td>
+                                <td>${App.statusBadge(r.priority)}</td>
+                                <td>${App.statusBadge(r.status)}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            `;
+        }
+    </script>
+</body>
+</html>

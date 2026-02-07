@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Subscriptions - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="filter-group">
+                        <select id="status-filter" onchange="loadSubscriptions(1)">
+                            <option value="">All Status</option>
+                            <option value="active">Active</option>
+                            <option value="expired">Expired</option>
+                            <option value="pending">Pending</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                        <select id="type-filter" onchange="loadSubscriptions(1)">
+                            <option value="">All Types</option>
+                            <option value="monthly">Monthly</option>
+                            <option value="quarterly">Quarterly</option>
+                            <option value="yearly">Yearly</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="openAddModal()">+ New Subscription</button>
+                    </div>
+                </div>
+
+                <!-- Subscriptions Table -->
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-container" id="subscriptions-table">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="subscriptions-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add/Edit Subscription Modal -->
+    <div class="modal-overlay" id="subscription-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="sub-modal-title">New Subscription</h3>
+                <button class="modal-close" onclick="App.closeModal('subscription-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="subscription-form" onsubmit="saveSubscription(event)">
+                    <input type="hidden" id="sub-id">
+                    <div class="form-group">
+                        <label for="s-user">Member *</label>
+                        <select id="s-user" class="form-control" required>
+                            <option value="">Select Member</option>
+                        </select>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="s-type">Type *</label>
+                            <select id="s-type" class="form-control" required onchange="autoFillAmount()">
+                                <option value="monthly">Monthly</option>
+                                <option value="quarterly">Quarterly</option>
+                                <option value="yearly">Yearly</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="s-amount">Amount *</label>
+                            <input type="number" id="s-amount" class="form-control" step="0.01" min="0" required value="500">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="s-start">Start Date *</label>
+                            <input type="date" id="s-start" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="s-end">End Date *</label>
+                            <input type="date" id="s-end" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="s-status">Status</label>
+                        <select id="s-status" class="form-control">
+                            <option value="active">Active</option>
+                            <option value="pending">Pending</option>
+                            <option value="expired">Expired</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="s-notes">Notes</label>
+                        <textarea id="s-notes" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('subscription-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="save-sub-btn">Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAdmin()) { /* redirected */ }
+        App.init('Subscriptions', 'subscriptions');
+
+        loadSubscriptions(1);
+        loadMembersDropdown();
+
+        async function loadSubscriptions(page = 1) {
+            const container = document.getElementById('subscriptions-table');
+            const paginationDiv = document.getElementById('subscriptions-pagination');
+            const params = { page, per_page: 10 };
+
+            const status = document.getElementById('status-filter').value;
+            const type = document.getElementById('type-filter').value;
+            if (status) params.status = status;
+            if (type) params.type = type;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/subscriptions', params);
+                if (response && response.success) {
+                    const subs = response.data.data || [];
+                    if (subs.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><h4>No Subscriptions</h4></div>';
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    container.innerHTML = `
+                        <table>
+                            <thead>
+                                <tr><th>Member</th><th>Type</th><th>Amount</th><th>Period</th><th>Status</th><th>Actions</th></tr>
+                            </thead>
+                            <tbody>
+                                ${subs.map(s => `
+                                    <tr>
+                                        <td>${App.escapeHtml(s.user?.name || '—')}</td>
+                                        <td><span class="badge badge-primary">${s.type}</span></td>
+                                        <td>${App.formatCurrency(s.amount)}</td>
+                                        <td>${App.formatDate(s.start_date)} → ${App.formatDate(s.end_date)}</td>
+                                        <td>${App.statusBadge(s.status)}</td>
+                                        <td>
+                                            <div class="d-flex gap-1">
+                                                <button class="btn btn-sm btn-primary" onclick="editSubscription(${s.id})">Edit</button>
+                                                <button class="btn-delete-icon" onclick="cancelSubscription(${s.id}, '${App.escapeHtml(s.user?.name || '')}')" title="Cancel subscription">❌</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>`;
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadSubscriptions');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading subscriptions</div>';
+            }
+        }
+
+        async function loadMembersDropdown() {
+            try {
+                const response = await API.get('/members', { per_page: 100 });
+                if (response && response.success) {
+                    const select = document.getElementById('s-user');
+                    (response.data.data || []).forEach(m => {
+                        const opt = document.createElement('option');
+                        opt.value = m.id;
+                        opt.textContent = `${m.name} (${m.profile?.unit_number || 'N/A'})`;
+                        select.appendChild(opt);
+                    });
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        function autoFillAmount() {
+            const type = document.getElementById('s-type').value;
+            const amounts = { monthly: 500, quarterly: 1400, yearly: 5000 };
+            document.getElementById('s-amount').value = amounts[type] || 500;
+        }
+
+        function openAddModal() {
+            document.getElementById('sub-modal-title').textContent = 'New Subscription';
+            document.getElementById('subscription-form').reset();
+            document.getElementById('sub-id').value = '';
+            document.getElementById('s-start').value = new Date().toISOString().split('T')[0];
+            autoFillAmount();
+            App.openModal('subscription-modal');
+        }
+
+        async function editSubscription(id) {
+            try {
+                const response = await API.get(`/subscriptions/${id}`);
+                if (response && response.success) {
+                    const s = response.data;
+                    document.getElementById('sub-modal-title').textContent = 'Edit Subscription';
+                    document.getElementById('sub-id').value = s.id;
+                    document.getElementById('s-user').value = s.user_id;
+                    document.getElementById('s-type').value = s.type;
+                    document.getElementById('s-amount').value = s.amount;
+                    document.getElementById('s-start').value = s.start_date?.split('T')[0] || '';
+                    document.getElementById('s-end').value = s.end_date?.split('T')[0] || '';
+                    document.getElementById('s-status').value = s.status;
+                    document.getElementById('s-notes').value = s.notes || '';
+                    App.openModal('subscription-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error loading subscription', 'danger');
+            }
+        }
+
+        async function saveSubscription(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-sub-btn');
+            btn.disabled = true;
+
+            const subId = document.getElementById('sub-id').value;
+            const data = {
+                user_id: parseInt(document.getElementById('s-user').value),
+                type: document.getElementById('s-type').value,
+                amount: parseFloat(document.getElementById('s-amount').value),
+                start_date: document.getElementById('s-start').value,
+                end_date: document.getElementById('s-end').value,
+                status: document.getElementById('s-status').value,
+                notes: document.getElementById('s-notes').value || null,
+            };
+
+            try {
+                if (subId) {
+                    await API.put(`/subscriptions/${subId}`, data);
+                    App.showAlert('Subscription updated!', 'success');
+                } else {
+                    await API.post('/subscriptions', data);
+                    App.showAlert('Subscription created!', 'success');
+                }
+                App.closeModal('subscription-modal');
+                loadSubscriptions(1);
+            } catch (e) {
+                App.showAlert(e.message || 'Error saving subscription', 'danger');
+            }
+            btn.disabled = false;
+        }
+
+        function cancelSubscription(id, memberName) {
+            App.confirmDelete({
+                title: 'Cancel Subscription',
+                message: 'This subscription will be permanently cancelled and cannot be restored.',
+                itemName: memberName || null,
+                confirmText: 'Cancel Subscription',
+                onConfirm: () => API.del(`/subscriptions/${id}`),
+                onSuccess: () => loadSubscriptions(1),
+                successMessage: 'Subscription cancelled!',
+                errorMessage: 'Could not cancel this subscription.',
+            });
+        }
+    </script>
+</body>
+</html>

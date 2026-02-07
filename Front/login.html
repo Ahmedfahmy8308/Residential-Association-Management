@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - Residential Association Management</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <!-- ── Login Page ──────────────────────────────────── -->
+    <div class="login-container">
+        <div class="login-card">
+            <div class="logo">
+                <h1>🏠 Residential Association</h1>
+                <p>Management System - Login</p>
+            </div>
+
+            <!-- Alert container for error messages -->
+            <div id="login-alert"></div>
+
+            <!-- Login Form -->
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" class="form-control" 
+                           placeholder="Enter your email" required
+                           value="admin@residential.com">
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" class="form-control" 
+                           placeholder="Enter your password" required
+                           value="password123">
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-block btn-lg" id="login-btn">
+                    Login
+                </button>
+            </form>
+
+            <div class="mt-2 text-center text-muted" style="font-size:0.8rem;">
+                <p><strong>Demo Accounts:</strong></p>
+                <p>Admin: admin@residential.com / password123</p>
+                <p>Member: member@residential.com / password123</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="js/api.js"></script>
+    <script src="js/auth.js"></script>
+    <script>
+        /**
+         * Redirect if already logged in
+         */
+        Auth.redirectIfAuthenticated();
+
+        /**
+         * Handle login form submission
+         */
+        async function handleLogin(event) {
+            event.preventDefault();
+
+            const email = document.getElementById('email').value.trim();
+            const password = document.getElementById('password').value;
+            const btn = document.getElementById('login-btn');
+            const alertDiv = document.getElementById('login-alert');
+
+            // Clear previous alerts
+            alertDiv.innerHTML = '';
+
+            // Disable button and show loading
+            btn.disabled = true;
+            btn.innerHTML = '<div class="spinner"></div> Logging in...';
+
+            try {
+                await Auth.login(email, password);
+
+                // Show success then redirect
+                alertDiv.innerHTML = '<div class="alert alert-success">Login successful! Redirecting...</div>';
+                setTimeout(() => {
+                    window.location.href = 'pages/dashboard.html';
+                }, 500);
+
+            } catch (error) {
+                alertDiv.innerHTML = `<div class="alert alert-danger">${error.message || 'Login failed'}</div>`;
+                btn.disabled = false;
+                btn.innerHTML = 'Login';
+            }
+        }
+    </script>
+</body>
+</html>

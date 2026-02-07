@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complaints - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="filter-group">
+                        <select id="status-filter" onchange="loadComplaints(1)">
+                            <option value="">All Status</option>
+                            <option value="open">Open</option>
+                            <option value="under_review">Under Review</option>
+                            <option value="resolved">Resolved</option>
+                            <option value="closed">Closed</option>
+                        </select>
+                        <select id="category-filter" onchange="loadComplaints(1)">
+                            <option value="">All Categories</option>
+                            <option value="noise">Noise</option>
+                            <option value="parking">Parking</option>
+                            <option value="cleanliness">Cleanliness</option>
+                            <option value="security">Security</option>
+                            <option value="neighbor">Neighbor</option>
+                            <option value="management">Management</option>
+                            <option value="other">Other</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="openAddModal()">+ New Complaint</button>
+                    </div>
+                </div>
+
+                <!-- Complaints Table -->
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-container" id="complaints-table">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="complaints-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Complaint Modal (member) / Update Complaint Modal (admin) -->
+    <div class="modal-overlay" id="complaint-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="comp-modal-title">New Complaint</h3>
+                <button class="modal-close" onclick="App.closeModal('complaint-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="complaint-form" onsubmit="saveComplaint(event)">
+                    <input type="hidden" id="comp-id">
+                    <div class="form-group">
+                        <label for="c-subject">Subject *</label>
+                        <input type="text" id="c-subject" class="form-control" required placeholder="Brief summary of the complaint">
+                    </div>
+                    <div class="form-group">
+                        <label for="c-category">Category *</label>
+                        <select id="c-category" class="form-control" required>
+                            <option value="noise">Noise</option>
+                            <option value="parking">Parking</option>
+                            <option value="cleanliness">Cleanliness</option>
+                            <option value="security">Security</option>
+                            <option value="neighbor">Neighbor</option>
+                            <option value="management">Management</option>
+                            <option value="other">Other</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="c-description">Description *</label>
+                        <textarea id="c-description" class="form-control" rows="4" required placeholder="Explain the complaint in detail..."></textarea>
+                    </div>
+                    <!-- Admin-only fields -->
+                    <div id="admin-fields" style="display:none;">
+                        <div class="form-group">
+                            <label for="c-status">Status</label>
+                            <select id="c-status" class="form-control">
+                                <option value="open">Open</option>
+                                <option value="under_review">Under Review</option>
+                                <option value="resolved">Resolved</option>
+                                <option value="closed">Closed</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="c-response">Admin Response</label>
+                            <textarea id="c-response" class="form-control" rows="3" placeholder="Response to the member..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('complaint-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="save-comp-btn">Submit</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- View Complaint Detail Modal -->
+    <div class="modal-overlay" id="detail-modal">
+        <div class="modal" style="max-width:600px;">
+            <div class="modal-header">
+                <h3>Complaint Details</h3>
+                <button class="modal-close" onclick="App.closeModal('detail-modal')">✕</button>
+            </div>
+            <div class="modal-body" id="detail-body"></div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAuth()) { /* redirected */ }
+
+        const isAdmin = Auth.hasRole('admin');
+        App.init('Complaints', 'complaints');
+
+        if (isAdmin) {
+            document.getElementById('admin-fields').style.display = 'block';
+        }
+
+        loadComplaints(1);
+
+        /* ── Load Complaints ── */
+        async function loadComplaints(page = 1) {
+            const container = document.getElementById('complaints-table');
+            const paginationDiv = document.getElementById('complaints-pagination');
+            const params = { page, per_page: 10 };
+
+            const status = document.getElementById('status-filter').value;
+            const category = document.getElementById('category-filter').value;
+            if (status) params.status = status;
+            if (category) params.category = category;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/complaints', params);
+                if (response && response.success) {
+                    const items = response.data.data || [];
+                    if (items.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📝</div><h4>No Complaints</h4></div>';
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    container.innerHTML = `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Subject</th>
+                                    ${isAdmin ? '<th>Member</th>' : ''}
+                                    <th>Category</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${items.map(c => `
+                                    <tr>
+                                        <td>${c.id}</td>
+                                        <td>${App.escapeHtml(c.subject)}</td>
+                                        ${isAdmin ? `<td>${App.escapeHtml(c.user?.name || '—')}</td>` : ''}
+                                        <td>${c.category}</td>
+                                        <td>${App.statusBadge(c.status)}</td>
+                                        <td>${App.formatDate(c.created_at)}</td>
+                                        <td>
+                                            <div class="d-flex gap-1">
+                                                <button class="btn btn-sm btn-secondary" onclick="viewComplaint(${c.id})">View</button>
+                                                ${isAdmin ? `<button class="btn btn-sm btn-primary" onclick="editComplaint(${c.id})">Update</button>` : ''}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>`;
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadComplaints');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading complaints</div>';
+            }
+        }
+
+        /* ── View Detail ── */
+        async function viewComplaint(id) {
+            try {
+                const res = await API.get(`/complaints/${id}`);
+                if (res && res.success) {
+                    const c = res.data;
+                    document.getElementById('detail-body').innerHTML = `
+                        <div class="detail-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                            <div><strong>Subject</strong><p>${App.escapeHtml(c.subject)}</p></div>
+                            <div><strong>Member</strong><p>${App.escapeHtml(c.user?.name || '—')}</p></div>
+                            <div><strong>Category</strong><p>${c.category}</p></div>
+                            <div><strong>Status</strong><p>${App.statusBadge(c.status)}</p></div>
+                            <div><strong>Submitted</strong><p>${App.formatDate(c.created_at)}</p></div>
+                            ${c.resolved_at ? `<div><strong>Resolved</strong><p>${App.formatDate(c.resolved_at)}</p></div>` : ''}
+                        </div>
+                        <div style="margin-top:12px;"><strong>Description</strong><p style="white-space:pre-wrap;">${App.escapeHtml(c.description)}</p></div>
+                        ${c.response ? `<div style="margin-top:12px; padding:12px; background:#f0f7ff; border-radius:8px;">
+                            <strong>Admin Response</strong><p style="white-space:pre-wrap;">${App.escapeHtml(c.response)}</p>
+                        </div>` : ''}
+                    `;
+                    App.openModal('detail-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error loading details', 'danger');
+            }
+        }
+
+        /* ── Open Add Modal ── */
+        function openAddModal() {
+            document.getElementById('comp-modal-title').textContent = 'New Complaint';
+            document.getElementById('complaint-form').reset();
+            document.getElementById('comp-id').value = '';
+            document.getElementById('save-comp-btn').textContent = 'Submit Complaint';
+            App.openModal('complaint-modal');
+        }
+
+        /* ── Edit (admin) ── */
+        async function editComplaint(id) {
+            try {
+                const res = await API.get(`/complaints/${id}`);
+                if (res && res.success) {
+                    const c = res.data;
+                    document.getElementById('comp-modal-title').textContent = 'Update Complaint';
+                    document.getElementById('comp-id').value = c.id;
+                    document.getElementById('c-subject').value = c.subject;
+                    document.getElementById('c-category').value = c.category;
+                    document.getElementById('c-description').value = c.description;
+                    document.getElementById('c-status').value = c.status;
+                    document.getElementById('c-response').value = c.response || '';
+                    document.getElementById('save-comp-btn').textContent = 'Update';
+                    App.openModal('complaint-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error', 'danger');
+            }
+        }
+
+        /* ── Save ── */
+        async function saveComplaint(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-comp-btn');
+            btn.disabled = true;
+
+            const compId = document.getElementById('comp-id').value;
+            const data = {
+                subject: document.getElementById('c-subject').value,
+                category: document.getElementById('c-category').value,
+                description: document.getElementById('c-description').value,
+            };
+
+            if (isAdmin) {
+                data.status = document.getElementById('c-status').value;
+                data.response = document.getElementById('c-response').value || null;
+            }
+
+            try {
+                if (compId) {
+                    await API.put(`/complaints/${compId}`, data);
+                    App.showAlert('Complaint updated!', 'success');
+                } else {
+                    await API.post('/complaints', data);
+                    App.showAlert('Complaint submitted!', 'success');
+                }
+                App.closeModal('complaint-modal');
+                loadComplaints(1);
+            } catch (e) {
+                App.showAlert(e.message || 'Error', 'danger');
+            }
+            btn.disabled = false;
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <style>
+        .report-section { margin-bottom: 32px; }
+        .report-section h3 { margin-bottom: 16px; font-size: 18px; }
+        .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px; }
+        .report-stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 20px; text-align: center; }
+        .report-stat .value { font-size: 28px; font-weight: 700; color: var(--primary); }
+        .report-stat .label { font-size: 13px; color: #888; margin-top: 4px; }
+        .chart-placeholder { background: #f8f9fa; border: 2px dashed #ddd; border-radius: 10px; padding: 40px; text-align: center; color: #888; }
+        .summary-table { width: 100%; border-collapse: collapse; }
+        .summary-table th, .summary-table td { padding: 10px 16px; text-align: left; border-bottom: 1px solid #eee; }
+        .summary-table th { background: #f8f9fa; font-weight: 600; font-size: 13px; }
+        @media print {
+            .sidebar, .top-header, .toolbar, .no-print { display: none !important; }
+            .main-content { margin: 0 !important; }
+            .page-content { padding: 0 !important; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar no-print">
+                    <div class="filter-group">
+                        <label style="font-weight:600; margin-right:8px;">Period:</label>
+                        <input type="date" id="date-from" class="form-control" style="width:auto;">
+                        <span style="padding:0 4px;">→</span>
+                        <input type="date" id="date-to" class="form-control" style="width:auto;">
+                        <button class="btn btn-primary" onclick="loadAllReports()">Generate</button>
+                        <button class="btn btn-secondary" onclick="window.print()">🖨 Print</button>
+                    </div>
+                </div>
+
+                <!-- Financial Report -->
+                <div class="card report-section">
+                    <div class="card-header"><h3>Financial Report</h3></div>
+                    <div class="card-body">
+                        <div class="report-grid" id="financial-stats">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="financial-table"></div>
+                    </div>
+                </div>
+
+                <!-- Members Report -->
+                <div class="card report-section">
+                    <div class="card-header"><h3>Members Report</h3></div>
+                    <div class="card-body">
+                        <div class="report-grid" id="members-stats">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Maintenance Summary -->
+                <div class="card report-section">
+                    <div class="card-header"><h3>Maintenance Summary</h3></div>
+                    <div class="card-body">
+                        <div class="report-grid" id="maintenance-stats">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Complaints Summary -->
+                <div class="card report-section">
+                    <div class="card-header"><h3>Complaints Summary</h3></div>
+                    <div class="card-body">
+                        <div class="report-grid" id="complaints-stats">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAdmin()) { /* redirected */ }
+        App.init('Reports', 'reports');
+
+        // Default date range: current year
+        const now = new Date();
+        document.getElementById('date-from').value = `${now.getFullYear()}-01-01`;
+        document.getElementById('date-to').value = now.toISOString().split('T')[0];
+
+        loadAllReports();
+
+        async function loadAllReports() {
+            const from = document.getElementById('date-from').value;
+            const to = document.getElementById('date-to').value;
+
+            // Load financial + dashboard stats in parallel
+            await Promise.all([
+                loadFinancialReport(from, to),
+                loadDashboardStats()
+            ]);
+        }
+
+        /* ── Financial Report ── */
+        async function loadFinancialReport(from, to) {
+            const statsDiv = document.getElementById('financial-stats');
+            const tableDiv = document.getElementById('financial-table');
+            statsDiv.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const res = await API.get('/reports/financial', { from_date: from, to_date: to });
+                if (res && res.success) {
+                    const d = res.data;
+                    statsDiv.innerHTML = `
+                        <div class="report-stat"><div class="value" style="color:#27ae60">${App.formatCurrency(d.total_collected || 0)}</div><div class="label">Total Collected</div></div>
+                        <div class="report-stat"><div class="value" style="color:#e67e22">${App.formatCurrency(d.total_pending || 0)}</div><div class="label">Pending</div></div>
+                        <div class="report-stat"><div class="value">${d.payment_count || 0}</div><div class="label">Transactions</div></div>
+                    `;
+
+                    // Payment methods breakdown
+                    if (d.by_method && d.by_method.length) {
+                        let methodsHtml = `<h4 style="margin:16px 0 8px;">By Payment Method</h4><table class="summary-table">
+                            <thead><tr><th>Method</th><th>Count</th><th>Total</th></tr></thead><tbody>`;
+                        d.by_method.forEach(m => {
+                            methodsHtml += `<tr><td>${m.payment_method}</td><td>${m.count}</td><td>${App.formatCurrency(m.total || 0)}</td></tr>`;
+                        });
+                        methodsHtml += `</tbody></table>`;
+                        tableDiv.innerHTML = methodsHtml;
+                    }
+
+                    // Monthly breakdown if available
+                    if (d.monthly_breakdown && d.monthly_breakdown.length) {
+                        tableDiv.innerHTML += `
+                            <h4 style="margin:16px 0 8px;">Monthly Breakdown</h4>
+                            <table class="summary-table">
+                                <thead><tr><th>Month</th><th>Total</th></tr></thead>
+                                <tbody>
+                                    ${d.monthly_breakdown.map(m => `
+                                        <tr>
+                                            <td>${m.month}</td>
+                                            <td><strong>${App.formatCurrency(m.total || 0)}</strong></td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        `;
+                    }
+                } else {
+                    statsDiv.innerHTML = '<div class="alert alert-danger">Failed to load financial report</div>';
+                }
+            } catch (e) {
+                console.error('Financial report error:', e);
+                statsDiv.innerHTML = '<div class="alert alert-danger">Failed to load financial report</div>';
+            }
+        }
+
+        /* ── Dashboard Stats (members, maintenance, complaints) ── */
+        async function loadDashboardStats() {
+            const membersDiv = document.getElementById('members-stats');
+            const maintenanceDiv = document.getElementById('maintenance-stats');
+            const complaintsDiv = document.getElementById('complaints-stats');
+
+            try {
+                const res = await API.get('/dashboard/stats');
+                if (res && res.success) {
+                    const d = res.data;
+
+                    // Members
+                    const mem = d.members || {};
+                    membersDiv.innerHTML = `
+                        <div class="report-stat"><div class="value">${mem.total || 0}</div><div class="label">Total Members</div></div>
+                        <div class="report-stat"><div class="value" style="color:#27ae60">${mem.active || 0}</div><div class="label">Active</div></div>
+                        <div class="report-stat"><div class="value" style="color:#e67e22">${mem.inactive || 0}</div><div class="label">Inactive</div></div>
+                        <div class="report-stat"><div class="value" style="color:#e74c3c">${mem.suspended || 0}</div><div class="label">Suspended</div></div>
+                    `;
+
+                    // Maintenance
+                    const mnt = d.maintenance || {};
+                    maintenanceDiv.innerHTML = `
+                        <div class="report-stat"><div class="value">${mnt.total || 0}</div><div class="label">Total Requests</div></div>
+                        <div class="report-stat"><div class="value" style="color:#e67e22">${mnt.pending || 0}</div><div class="label">Pending</div></div>
+                        <div class="report-stat"><div class="value" style="color:#3498db">${mnt.in_progress || 0}</div><div class="label">In Progress</div></div>
+                        <div class="report-stat"><div class="value" style="color:#27ae60">${mnt.completed || 0}</div><div class="label">Completed</div></div>
+                    `;
+
+                    // Complaints
+                    const comp = d.complaints || {};
+                    complaintsDiv.innerHTML = `
+                        <div class="report-stat"><div class="value">${comp.total || 0}</div><div class="label">Total Complaints</div></div>
+                        <div class="report-stat"><div class="value" style="color:#e67e22">${comp.open || 0}</div><div class="label">Open</div></div>
+                        <div class="report-stat"><div class="value" style="color:#3498db">${comp.under_review || 0}</div><div class="label">Under Review</div></div>
+                        <div class="report-stat"><div class="value" style="color:#27ae60">${comp.resolved || 0}</div><div class="label">Resolved</div></div>
+                    `;
+                }
+            } catch (e) {
+                membersDiv.innerHTML = '<div class="alert alert-danger">Error loading stats</div>';
+                maintenanceDiv.innerHTML = '';
+                complaintsDiv.innerHTML = '';
+            }
+        }
+    </script>
+</body>
+</html>

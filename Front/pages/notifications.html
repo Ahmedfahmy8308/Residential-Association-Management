@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notifications - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="filter-group">
+                        <select id="read-filter" onchange="loadNotifications(1)">
+                            <option value="">All</option>
+                            <option value="unread">Unread</option>
+                            <option value="read">Read</option>
+                        </select>
+                        <button class="btn btn-secondary" onclick="markAllRead()">Mark All Read</button>
+                        <button class="btn btn-primary" id="send-btn" onclick="openSendModal()" style="display:none;">+ Send Notification</button>
+                    </div>
+                </div>
+
+                <!-- Notifications List -->
+                <div class="card">
+                    <div class="card-body">
+                        <div id="notifications-list">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="notifications-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Send Notification Modal (admin only) -->
+    <div class="modal-overlay" id="send-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Send Notification</h3>
+                <button class="modal-close" onclick="App.closeModal('send-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="send-form" onsubmit="sendNotification(event)">
+                    <div class="form-group">
+                        <label for="n-target">Target</label>
+                        <select id="n-target" class="form-control" onchange="toggleMemberSelect()">
+                            <option value="broadcast">Broadcast to All Members</option>
+                            <option value="specific">Specific Member</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="member-select-group" style="display:none;">
+                        <label for="n-user">Member *</label>
+                        <select id="n-user" class="form-control">
+                            <option value="">Select Member</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="n-type">Type *</label>
+                        <select id="n-type" class="form-control" required>
+                            <option value="general">General</option>
+                            <option value="payment_reminder">Payment Reminder</option>
+                            <option value="maintenance_update">Maintenance Update</option>
+                            <option value="announcement">Announcement</option>
+                            <option value="warning">Warning</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="n-title">Title *</label>
+                        <input type="text" id="n-title" class="form-control" required placeholder="Notification title">
+                    </div>
+                    <div class="form-group">
+                        <label for="n-message">Message *</label>
+                        <textarea id="n-message" class="form-control" rows="4" required placeholder="Notification message..."></textarea>
+                    </div>
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('send-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="send-notif-btn">Send</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAuth()) { /* redirected */ }
+
+        const isAdmin = Auth.hasRole('admin');
+        App.init('Notifications', 'notifications');
+
+        if (isAdmin) {
+            document.getElementById('send-btn').style.display = '';
+            loadMembersDropdown();
+        }
+
+        loadNotifications(1);
+
+        /* ── Notification type icons ── */
+        const typeIcons = {
+            payment_reminder: '💰',
+            maintenance_update: '🔧',
+            complaint_update: '📝',
+            subscription_reminder: '📋',
+            announcement: '📢',
+            general: 'ℹ️',
+            warning: '⚠️',
+            welcome: '👋'
+        };
+
+        /* ── Load Notifications ── */
+        async function loadNotifications(page = 1) {
+            const container = document.getElementById('notifications-list');
+            const paginationDiv = document.getElementById('notifications-pagination');
+            const params = { page, per_page: 15 };
+
+            const readFilter = document.getElementById('read-filter').value;
+            if (readFilter === 'unread') params.is_read = 0;
+            if (readFilter === 'read') params.is_read = 1;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/notifications', params);
+                if (response && response.success) {
+                    const items = response.data.data || [];
+                    if (items.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><div class="empty-icon">🔔</div><h4>No Notifications</h4></div>';
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    container.innerHTML = items.map(n => `
+                        <div class="notification-item" style="display:flex; gap:12px; padding:16px; border-bottom:1px solid #eee; background:${n.is_read ? '#fff' : '#f0f7ff'}; cursor:pointer;" onclick="markRead(${n.id}, this)">
+                            <div style="font-size:24px; flex-shrink:0;">${typeIcons[n.type] || 'ℹ️'}</div>
+                            <div style="flex:1; min-width:0;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                                    <strong style="font-size:15px;">${App.escapeHtml(n.title)}</strong>
+                                    <span style="font-size:12px; color:#888; white-space:nowrap; margin-left:8px;">${App.formatDate(n.created_at)}</span>
+                                </div>
+                                <p style="margin:0; color:#555; font-size:14px; line-height:1.5;">${App.escapeHtml(n.message)}</p>
+                                <div style="margin-top:6px; display:flex; gap:8px; align-items:center;">
+                                    <span class="badge badge-primary" style="font-size:11px;">${n.type.replace('_', ' ')}</span>
+                                    ${n.is_broadcast ? '<span class="badge badge-warning" style="font-size:11px;">Broadcast</span>' : ''}
+                                    ${!n.is_read ? '<span class="badge badge-danger" style="font-size:11px;">New</span>' : ''}
+                                    ${isAdmin ? `<button class="btn-delete-icon" onclick="event.stopPropagation(); deleteNotification(${n.id}, '${App.escapeHtml(n.title)}')" title="Delete notification" style="margin-left:auto;">🗑️</button>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadNotifications');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading notifications</div>';
+            }
+        }
+
+        /* ── Mark single notification read ── */
+        async function markRead(id, el) {
+            try {
+                await API.put(`/notifications/${id}/read`);
+                if (el) el.style.background = '#fff';
+                el.querySelector('.badge-danger')?.remove();
+            } catch (e) { /* ignore */ }
+        }
+
+        /* ── Mark all read ── */
+        async function markAllRead() {
+            try {
+                await API.post('/notifications/mark-all-read');
+                App.showAlert('All notifications marked as read', 'success');
+                loadNotifications(1);
+            } catch (e) {
+                App.showAlert('Error', 'danger');
+            }
+        }
+
+        /* ── Delete (admin) ── */
+        function deleteNotification(id, title) {
+            App.confirmDelete({
+                title: 'Delete Notification',
+                message: 'This notification will be permanently removed for all users.',
+                itemName: title || null,
+                confirmText: 'Delete',
+                onConfirm: () => API.del(`/notifications/${id}`),
+                onSuccess: () => loadNotifications(1),
+                successMessage: 'Notification deleted!',
+                errorMessage: 'Could not delete this notification.',
+            });
+        }
+
+        /* ── Admin: load members ── */
+        async function loadMembersDropdown() {
+            try {
+                const res = await API.get('/members', { per_page: 100 });
+                if (res && res.success) {
+                    const select = document.getElementById('n-user');
+                    (res.data.data || []).forEach(m => {
+                        const opt = document.createElement('option');
+                        opt.value = m.id;
+                        opt.textContent = m.name;
+                        select.appendChild(opt);
+                    });
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        function toggleMemberSelect() {
+            const target = document.getElementById('n-target').value;
+            document.getElementById('member-select-group').style.display = target === 'specific' ? '' : 'none';
+        }
+
+        /* ── Open send modal ── */
+        function openSendModal() {
+            document.getElementById('send-form').reset();
+            toggleMemberSelect();
+            App.openModal('send-modal');
+        }
+
+        /* ── Send notification ── */
+        async function sendNotification(event) {
+            event.preventDefault();
+            const btn = document.getElementById('send-notif-btn');
+            btn.disabled = true;
+
+            const target = document.getElementById('n-target').value;
+            const data = {
+                type: document.getElementById('n-type').value,
+                title: document.getElementById('n-title').value,
+                message: document.getElementById('n-message').value,
+            };
+
+            if (target === 'specific') {
+                data.user_id = parseInt(document.getElementById('n-user').value);
+                if (!data.user_id) {
+                    App.showAlert('Please select a member', 'danger');
+                    btn.disabled = false;
+                    return;
+                }
+            } else {
+                data.is_broadcast = true;
+            }
+
+            try {
+                await API.post('/notifications', data);
+                App.showAlert('Notification sent!', 'success');
+                App.closeModal('send-modal');
+                loadNotifications(1);
+            } catch (e) {
+                App.showAlert(e.message || 'Error', 'danger');
+            }
+            btn.disabled = false;
+        }
+    </script>
+</body>
+</html>

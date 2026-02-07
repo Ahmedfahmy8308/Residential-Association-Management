@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payments - Residential Association</title>
+    <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar" id="sidebar"></aside>
+        <main class="main-content">
+            <header class="top-header" id="top-header"></header>
+            <div class="page-content">
+                <div id="alert-container"></div>
+
+                <!-- Payment Summary -->
+                <div class="stats-grid" id="payment-stats">
+                    <div class="loading-overlay"><div class="spinner"></div></div>
+                </div>
+
+                <!-- Toolbar -->
+                <div class="toolbar">
+                    <div class="filter-group">
+                        <select id="status-filter" onchange="loadPayments(1)">
+                            <option value="">All Status</option>
+                            <option value="paid">Paid</option>
+                            <option value="pending">Pending</option>
+                            <option value="failed">Failed</option>
+                            <option value="refunded">Refunded</option>
+                        </select>
+                        <select id="method-filter" onchange="loadPayments(1)">
+                            <option value="">All Methods</option>
+                            <option value="cash">Cash</option>
+                            <option value="bank_transfer">Bank Transfer</option>
+                            <option value="online">Online</option>
+                            <option value="check">Check</option>
+                        </select>
+                        <button class="btn btn-primary" onclick="openAddPaymentModal()">+ Record Payment</button>
+                    </div>
+                </div>
+
+                <!-- Payments Table -->
+                <div class="card">
+                    <div class="card-body">
+                        <div class="table-container" id="payments-table">
+                            <div class="loading-overlay"><div class="spinner"></div></div>
+                        </div>
+                        <div id="payments-pagination"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Payment Modal -->
+    <div class="modal-overlay" id="payment-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="payment-modal-title">Record New Payment</h3>
+                <button class="modal-close" onclick="App.closeModal('payment-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <form id="payment-form" onsubmit="savePayment(event)">
+                    <input type="hidden" id="payment-id">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="p-user">Member *</label>
+                            <select id="p-user" class="form-control" required>
+                                <option value="">Select Member</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="p-subscription">Subscription</label>
+                            <select id="p-subscription" class="form-control">
+                                <option value="">None / General</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="p-amount">Amount *</label>
+                            <input type="number" id="p-amount" class="form-control" step="0.01" min="0" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="p-date">Payment Date *</label>
+                            <input type="date" id="p-date" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="p-method">Payment Method *</label>
+                            <select id="p-method" class="form-control" required>
+                                <option value="cash">Cash</option>
+                                <option value="bank_transfer">Bank Transfer</option>
+                                <option value="online">Online</option>
+                                <option value="check">Check</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="p-status">Status</label>
+                            <select id="p-status" class="form-control">
+                                <option value="paid">Paid</option>
+                                <option value="pending">Pending</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="p-notes">Notes</label>
+                        <textarea id="p-notes" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="modal-footer" style="padding:16px 0 0; border-top:none;">
+                        <button type="button" class="btn btn-secondary" onclick="App.closeModal('payment-modal')">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="save-payment-btn">Save Payment</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="../js/api.js"></script>
+    <script src="../js/auth.js"></script>
+    <script src="../js/app.js"></script>
+    <script>
+        if (!Auth.requireAdmin()) { /* redirected */ }
+        App.init('Payments', 'payments');
+
+        loadPaymentStats();
+        loadPayments(1);
+        loadMembersDropdown();
+
+        /**
+         * Load payment summary statistics
+         */
+        async function loadPaymentStats() {
+            const container = document.getElementById('payment-stats');
+            try {
+                const response = await API.get('/payments/summary');
+                if (response && response.success) {
+                    const s = response.data;
+                    container.innerHTML = `
+                        <div class="stat-card">
+                            <div class="stat-icon green">💰</div>
+                            <div class="stat-info">
+                                <h4>Total Collected</h4>
+                                <div class="stat-number">${App.formatCurrency(s.total_collected)}</div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon orange">⏳</div>
+                            <div class="stat-info">
+                                <h4>Pending Amount</h4>
+                                <div class="stat-number">${App.formatCurrency(s.total_pending)}</div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon blue">📊</div>
+                            <div class="stat-info">
+                                <h4>Paid Count</h4>
+                                <div class="stat-number">${s.payment_count}</div>
+                            </div>
+                        </div>
+                        <div class="stat-card">
+                            <div class="stat-icon red">📋</div>
+                            <div class="stat-info">
+                                <h4>Pending Count</h4>
+                                <div class="stat-number">${s.pending_count}</div>
+                            </div>
+                        </div>
+                    `;
+                }
+            } catch (e) {
+                container.innerHTML = '';
+            }
+        }
+
+        /**
+         * Load payments table
+         */
+        async function loadPayments(page = 1) {
+            const container = document.getElementById('payments-table');
+            const paginationDiv = document.getElementById('payments-pagination');
+
+            const params = { page, per_page: 10 };
+            const status = document.getElementById('status-filter').value;
+            const method = document.getElementById('method-filter').value;
+            if (status) params.status = status;
+            if (method) params.payment_method = method;
+
+            container.innerHTML = '<div class="loading-overlay"><div class="spinner"></div></div>';
+
+            try {
+                const response = await API.get('/payments', params);
+                if (response && response.success) {
+                    const payments = response.data.data || [];
+
+                    if (payments.length === 0) {
+                        container.innerHTML = '<div class="empty-state"><div class="empty-icon">💰</div><h4>No Payments Found</h4></div>';
+                        paginationDiv.innerHTML = '';
+                        return;
+                    }
+
+                    container.innerHTML = `
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Receipt #</th>
+                                    <th>Member</th>
+                                    <th>Amount</th>
+                                    <th>Method</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${payments.map(p => `
+                                    <tr>
+                                        <td><strong>${App.escapeHtml(p.receipt_number || '—')}</strong></td>
+                                        <td>${App.escapeHtml(p.user?.name || '—')}</td>
+                                        <td>${App.formatCurrency(p.amount)}</td>
+                                        <td>${App.escapeHtml((p.payment_method || '').replace('_', ' '))}</td>
+                                        <td>${App.statusBadge(p.status)}</td>
+                                        <td>${App.formatDate(p.payment_date)}</td>
+                                        <td>
+                                            <div class="d-flex gap-1">
+                                                <button class="btn btn-sm btn-primary" onclick="editPayment(${p.id})">Edit</button>
+                                                <button class="btn-delete-icon" onclick="deletePayment(${p.id}, '${App.escapeHtml(p.receipt_number || '')}')" title="Delete payment">🗑️</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    `;
+
+                    paginationDiv.innerHTML = App.renderPagination(response.data, 'loadPayments');
+                }
+            } catch (e) {
+                container.innerHTML = '<div class="alert alert-danger">Error loading payments</div>';
+            }
+        }
+
+        /**
+         * Load members for dropdown
+         */
+        async function loadMembersDropdown() {
+            try {
+                const response = await API.get('/members', { per_page: 100 });
+                if (response && response.success) {
+                    const select = document.getElementById('p-user');
+                    (response.data.data || []).forEach(m => {
+                        const opt = document.createElement('option');
+                        opt.value = m.id;
+                        opt.textContent = `${m.name} (${m.profile?.unit_number || 'N/A'})`;
+                        select.appendChild(opt);
+                    });
+                }
+            } catch (e) { /* ignore */ }
+        }
+
+        /**
+         * Open add payment modal
+         */
+        function openAddPaymentModal() {
+            document.getElementById('payment-modal-title').textContent = 'Record New Payment';
+            document.getElementById('payment-form').reset();
+            document.getElementById('payment-id').value = '';
+            document.getElementById('p-date').value = new Date().toISOString().split('T')[0];
+            App.openModal('payment-modal');
+        }
+
+        /**
+         * Edit payment
+         */
+        async function editPayment(id) {
+            try {
+                const response = await API.get(`/payments/${id}`);
+                if (response && response.success) {
+                    const p = response.data;
+                    document.getElementById('payment-modal-title').textContent = 'Edit Payment';
+                    document.getElementById('payment-id').value = p.id;
+                    document.getElementById('p-user').value = p.user_id;
+                    document.getElementById('p-subscription').value = p.subscription_id || '';
+                    document.getElementById('p-amount').value = p.amount;
+                    document.getElementById('p-date').value = p.payment_date?.split('T')[0] || '';
+                    document.getElementById('p-method').value = p.payment_method;
+                    document.getElementById('p-status').value = p.status;
+                    document.getElementById('p-notes').value = p.notes || '';
+                    App.openModal('payment-modal');
+                }
+            } catch (e) {
+                App.showAlert('Error loading payment', 'danger');
+            }
+        }
+
+        /**
+         * Save payment
+         */
+        async function savePayment(event) {
+            event.preventDefault();
+            const btn = document.getElementById('save-payment-btn');
+            btn.disabled = true;
+
+            const paymentId = document.getElementById('payment-id').value;
+            const data = {
+                user_id: parseInt(document.getElementById('p-user').value),
+                subscription_id: document.getElementById('p-subscription').value || null,
+                amount: parseFloat(document.getElementById('p-amount').value),
+                payment_date: document.getElementById('p-date').value,
+                payment_method: document.getElementById('p-method').value,
+                status: document.getElementById('p-status').value,
+                notes: document.getElementById('p-notes').value || null,
+            };
+
+            try {
+                if (paymentId) {
+                    await API.put(`/payments/${paymentId}`, data);
+                    App.showAlert('Payment updated!', 'success');
+                } else {
+                    await API.post('/payments', data);
+                    App.showAlert('Payment recorded!', 'success');
+                }
+                App.closeModal('payment-modal');
+                loadPayments(1);
+                loadPaymentStats();
+            } catch (e) {
+                App.showAlert(e.message || 'Error saving payment', 'danger');
+            }
+
+            btn.disabled = false;
+        }
+
+        /**
+         * Delete payment
+         */
+        function deletePayment(id, receipt) {
+            App.confirmDelete({
+                title: 'Delete Payment',
+                message: 'This payment record will be permanently removed from the system.',
+                itemName: receipt ? `Receipt #${receipt}` : null,
+                confirmText: 'Delete Payment',
+                onConfirm: () => API.del(`/payments/${id}`),
+                onSuccess: () => { loadPayments(1); loadPaymentStats(); },
+                successMessage: 'Payment deleted!',
+                errorMessage: 'Could not delete this payment.',
+            });
+        }
+    </script>
+</body>
+</html>
