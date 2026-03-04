@@ -378,8 +378,8 @@ if ($frontPortInUse) {
     Write-Warn "Port $FrontendPort already in use by $($proc.ProcessName) (PID: $existingPID)"
     Write-OK "Frontend server is already running"
 } else {
-    # Use PHP built-in server for the frontend
-    $frontendJob = Start-Process -FilePath $PHP -ArgumentList "-S", "127.0.0.1:$FrontendPort" -WorkingDirectory $FRONT_DIR -WindowStyle Minimized -PassThru
+    # Use PHP built-in server for the frontend (serve from project root so /Front/... paths work)
+    $frontendJob = Start-Process -FilePath $PHP -ArgumentList "-S", "127.0.0.1:$FrontendPort" -WorkingDirectory $ROOT -WindowStyle Minimized -PassThru
     $frontendPID = $frontendJob.Id
     Start-Sleep -Seconds 2
     
@@ -414,7 +414,7 @@ try {
 # ═══════════════════════════════════════════════════════════════
 if (-not $SkipBrowser) {
     Write-Step "Opening in browser..."
-    Start-Process "http://127.0.0.1:$FrontendPort/login.html"
+    Start-Process "http://127.0.0.1:$FrontendPort/Front/login.html"
     Start-Sleep -Milliseconds 500
     Start-Process "http://127.0.0.1:$BackendPort/api/documentation"
     Write-OK "Opened frontend & Swagger UI in browser"
